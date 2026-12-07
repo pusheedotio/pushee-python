@@ -1,5 +1,7 @@
 # Pushee Python SDK
 
+[![CI](https://github.com/pusheedotio/pushee-python/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pusheedotio/pushee-python/actions/workflows/ci.yml)
+
 Server-side client for the [Pushee](https://pushee.io) REST API (`/api/v1`): send notifications, manage
 subscribers, segments, templates and webhooks, verify webhook signatures and compute identity hashes.
 
