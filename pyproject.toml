@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.18"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pushee"
+version = "1.1.0"
+description = "Server SDK for Pushee, the push notification service."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+authors = [{ name = "Pixel & Process UG (haftungsbeschränkt)", email = "info@pixelandprocess.de" }]
+keywords = ["pushee", "push", "notifications", "onesignal", "webhooks"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://pushee.io"
+Documentation = "https://pushee.io/docs/sdk-python"
+Repository = "https://github.com/pusheedotio/pushee-python"
+Issues = "https://github.com/pusheedotio/pushee-python/issues"
+Changelog = "https://github.com/pusheedotio/pushee-python/blob/main/CHANGELOG.md"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pushee"]
+
+[tool.hatch.build.targets.sdist]
+include = ["pushee", "README.md", "CHANGELOG.md", "LICENSE"]

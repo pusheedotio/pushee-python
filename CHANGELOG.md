@@ -1,0 +1,23 @@
+# Changelog
+
+## 1.1.0
+
+- SMS, email, email contact and Live Activity methods return the object itself instead of the
+  `{"data": {...}}` envelope, like the Node and PHP SDKs. Backwards compatible: `result["data"]` and
+  `result.get("data")` still return the object (with a `DeprecationWarning`) unless it has a `data`
+  field of its own.
+- `sms.create()` / `sms.send()` refuse an `idempotency_key` and are never retried after a 5xx or a
+  network error: the API keeps no idempotency record for SMS sends, so a retry could deliver twice.
+- `sms.messages()` / `sms.iterate_messages()` no longer take `limit` (fixed page size).
+- `NotificationAction` has exactly `id` and `title`, the fields the API accepts.
+
+## 1.0.0
+
+- First release: `Pushee` client (stdlib only, Python 3.9+) with notifications (incl. A/B winner),
+  templates, segments, subscribers, users and erasures, events, webhooks, imports and `ping`.
+- Extras: journeys, SMS, emails, email contacts and Live Activities.
+- Automatic retries (429 with `Retry-After`; 5xx and network errors for repeatable requests),
+  automatic `Idempotency-Key` on notification, email and Live Activity creates.
+- Cursor pages (`Page`) and generator-based auto-paging (`iterate` / `list_all`).
+- Typed exceptions by status.
+- Webhook signature verification (`verify`, `construct_event`, `sign`) and `identity_hash`.
