@@ -22,12 +22,17 @@ concurrency:
 jobs:
   test:
     name: Python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.9', '3.10', '3.11', '3.12', '3.13', '3.14']
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        os: [ubuntu-latest]
+        include:
+          # The current Ubuntu image has no Python 3.9 build any more; requires-python is still >=3.9.
+          - python: '3.9'
+            os: ubuntu-22.04
     steps:
       - uses: actions/checkout@v5
         with:
