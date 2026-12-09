@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0
+
+- List results are a `ListResult` (a `list`) with a `truncated` attribute, so `segments.list()` tells when the list was cut off.
+
 ## 1.1.0
 
 - SMS, email, email contact and Live Activity methods return the object itself instead of the

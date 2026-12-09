@@ -57,6 +57,12 @@ def _unwrap(response: Any) -> Any:
     return response
 
 
+class ListResult(List[JSON]):
+    """A plain list of the items plus ``truncated`` (``GET /segments`` returns at most 500)."""
+
+    truncated: bool = False
+
+
 class _Resource:
     def __init__(self, http: HttpClient) -> None:
         self._http = http
@@ -74,7 +80,9 @@ class _Resource:
 
     def _data(self, path: str, query: Optional[Mapping[str, Any]] = None) -> List[JSON]:
         response = self._get(path, query) or {}
-        return list(response.get("data") or [])
+        result = ListResult(response.get("data") or [])
+        result.truncated = bool(response.get("truncated", False))
+        return result
 
 
 class _CursorList(_Resource):

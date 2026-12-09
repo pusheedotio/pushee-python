@@ -103,6 +103,12 @@ class ResourceTest(unittest.TestCase):
         self.server.enqueue(200, {"data": [{"id": "s1"}, {"id": "s2"}], "truncated": False})
         self.assertEqual(self.client.segments.list(), [{"id": "s1"}, {"id": "s2"}])
 
+    def test_segment_list_exposes_truncated(self) -> None:
+        self.server.enqueue(200, {"data": [{"id": "s1"}], "truncated": True})
+        segments = self.client.segments.list()
+        self.assertTrue(segments.truncated)
+        self.assertEqual(segments, [{"id": "s1"}])
+
     def test_list_returns_page(self) -> None:
         self.server.enqueue(200, {"data": [{"id": "n2"}, {"id": "n1"}], "next_cursor": "n1"})
         page = self.client.notifications.list(status="sent", limit=2)
