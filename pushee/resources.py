@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import warnings
-from typing import Any, Dict, Iterator, List, Mapping, Optional
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Union
 
 from ._http import HttpClient, encode_path, new_idempotency_key
 from .pagination import Page, auto_paginate
@@ -157,6 +158,14 @@ class Notifications(_CursorList):
         body: JSON = {"variant": variant} if variant is not None else {}
         return self._http.request("POST", "notifications/%s/ab-test/winner" % encode_path(notification_id), body=body)
 
+    def retry_failed(self, notification_id: str) -> JSON:
+        """Send a finished notification again to the devices whose delivery failed for a temporary reason.
+
+        Returns ``{"retried", "not_retryable", "notification"}`` (202). A 409 ``ConflictError`` names why it
+        cannot be retried now (``not_finished``, ``nothing_to_retry``, ...).
+        """
+        return self._http.request("POST", "notifications/%s/retry-failed" % encode_path(notification_id))
+
 
 class _Crud(_Resource):
     _path = ""
@@ -241,6 +250,24 @@ class Users(_Resource):
     def get_erasure(self, erasure_id: str) -> JSON:
         return self._get("erasures/" + encode_path(erasure_id))
 
+    def merge(self, external_id: str, into: str) -> JSON:
+        """Move the user's devices, contacts and history to the user ``into`` (in the background); returns
+        the subscriber operation to poll with ``subscriber_operations.get``."""
+        return self._http.request("POST", "users/%s/merge" % encode_path(external_id), body={"into": into})
+
+    def get_consent(
+        self,
+        external_id: str,
+        *,
+        purpose: Optional[str] = None,
+        channel: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> JSON:
+        """The consent history, newest first: ``{"external_id", "data": [...], "has_more"}``."""
+        return self._get(
+            "users/%s/consent" % encode_path(external_id), {"purpose": purpose, "channel": channel, "limit": limit}
+        )
+
 
 class Events(_Resource):
     def record(self, events: List[Event]) -> JSON:
@@ -278,6 +305,103 @@ class Imports(_Resource):
     def errors(self, import_id: str) -> str:
         """The error report as CSV text."""
         return self._http.request("GET", "imports/%s/errors" % encode_path(import_id), raw_text=True)
+
+
+class Media(_Resource):
+    def upload(self, file: Union[bytes, bytearray, memoryview, str, Any]) -> JSON:
+        """Upload an image (JPEG, PNG, GIF or WebP, at most 5 MiB) and return ``{"url": "https://..."}``.
+
+        ``file`` is the raw bytes, a binary file object (``open(path, "rb")``), or a string that is already
+        base64 or a ``data:`` URL. Put the URL in any ``image_url``. A refused file raises ``ValidationError``.
+        """
+        if hasattr(file, "read"):
+            file = file.read()
+        if isinstance(file, (bytes, bytearray, memoryview)):
+            data = base64.b64encode(bytes(file)).decode("ascii")
+        elif isinstance(file, str):
+            data = file
+        else:
+            raise TypeError("media.upload() takes bytes, a binary file object or a base64 / data: URL string")
+        return self._http.request("POST", "media", body={"data": data})
+
+
+class Recurrences(_Crud):
+    """Recurring notifications. ``list()`` returns every one (at most 100 per project)."""
+
+    _path = "recurrences"
+
+    def create(self, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        return self._http.request("POST", self._path, body=_merge(params, fields))
+
+    def update(self, recurrence_id: str, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        return self._http.request("PATCH", "recurrences/" + encode_path(recurrence_id), body=_merge(params, fields))
+
+    def pause(self, recurrence_id: str) -> JSON:
+        return self._http.request("POST", "recurrences/%s/pause" % encode_path(recurrence_id))
+
+    def resume(self, recurrence_id: str) -> JSON:
+        return self._http.request("POST", "recurrences/%s/resume" % encode_path(recurrence_id))
+
+
+class InAppMessages(_CursorList):
+    """Filters for ``list``/``iterate``: status."""
+
+    _list_path = "in-app-messages"
+
+    def create(self, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        return self._http.request("POST", self._list_path, body=_merge(params, fields))
+
+    def get(self, message_id: str) -> JSON:
+        return self._get("in-app-messages/" + encode_path(message_id))
+
+    def update(self, message_id: str, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        return self._http.request("PATCH", "in-app-messages/" + encode_path(message_id), body=_merge(params, fields))
+
+    def delete(self, message_id: str) -> None:
+        self._http.request("DELETE", "in-app-messages/" + encode_path(message_id))
+
+
+class Inbox(_CursorList):
+    """Message Center. ``list``/``iterate`` need exactly one of ``subscriber`` (a subscriber id) or
+    ``external_id``; ``unread=True`` keeps unread messages only. ``page.raw["unread_count"]`` counts
+    the whole inbox."""
+
+    _list_path = "inbox"
+
+    def get(self, message_id: str) -> JSON:
+        return self._get("inbox/" + encode_path(message_id))
+
+    def update(self, message_id: str, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        """Mark a message read or unread: ``update(id, read=True)``."""
+        return self._http.request("PATCH", "inbox/" + encode_path(message_id), body=_merge(params, fields))
+
+    def delete(self, message_id: str) -> None:
+        self._http.request("DELETE", "inbox/" + encode_path(message_id))
+
+
+class SubscriberOperations(_Resource):
+    def start(self, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        """Tag, untag, delete or export many devices in the background (``type`` and ``selection``);
+        returns the operation (202) to poll with ``get``."""
+        return self._http.request("POST", "subscriber-operations", body=_merge(params, fields))
+
+    create = start
+
+    def get(self, operation_id: str) -> JSON:
+        return self._get("subscriber-operations/" + encode_path(operation_id))
+
+
+class Attributes(_Crud):
+    """Typed attributes (tag keys with a type). ``list()`` returns every one."""
+
+    _path = "attributes"
+
+    def create(self, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        """Declare an attribute: ``key``, ``type`` and an optional ``description``."""
+        return self._http.request("POST", self._path, body=_merge(params, fields))
+
+    def update(self, attribute_id: str, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        return self._http.request("PATCH", "attributes/" + encode_path(attribute_id), body=_merge(params, fields))
 
 
 # --- Extras ---------------------------------------------------------------
@@ -460,3 +584,51 @@ class LiveActivities(_Resource):
             body=_merge(params, fields),
             idempotency_key=idempotency_key or new_idempotency_key(),
         ))
+
+
+class WhatsAppSubscribers(_Resource):
+    """Filters for ``list``/``iterate``: phone, external_id, status. Pages have a fixed size (no ``limit``)."""
+
+    _path = "whatsapp/subscribers"
+
+    def list(self, *, cursor: Optional[str] = None, **filters: Any) -> Page[JSON]:
+        return self._page(self._path, dict(filters, cursor=cursor))
+
+    def iterate(self, *, cursor: Optional[str] = None, **filters: Any) -> Iterator[JSON]:
+        return self._iterate(self._path, dict(filters, cursor=cursor))
+
+    list_all = iterate
+
+    def create(self, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        """Add a number (``phone``, ``opt_in``, ...); an existing number answers 200 with it."""
+        return _unwrap(self._http.request("POST", self._path, body=_merge(params, fields)))
+
+    def get(self, subscriber_id: str) -> JSON:
+        return _unwrap(self._get("whatsapp/subscribers/" + encode_path(subscriber_id)))
+
+    def delete(self, subscriber_id: str) -> None:
+        self._http.request("DELETE", "whatsapp/subscribers/" + encode_path(subscriber_id))
+
+    def opt_out(self, subscriber_id: str) -> JSON:
+        return _unwrap(self._http.request("POST", "whatsapp/subscribers/%s/opt-out" % encode_path(subscriber_id)))
+
+
+class WhatsApp(_Resource):
+    def __init__(self, http: HttpClient) -> None:
+        super().__init__(http)
+        self.subscribers = WhatsAppSubscribers(http)
+
+    def send(self, params: Optional[Mapping[str, Any]] = None, /, **fields: Any) -> JSON:
+        """Send one message (``to``, ``subscriber_id`` or ``external_id``, plus ``template`` or ``text``).
+        Like SMS, the API keeps no idempotency record here, so this call sends no ``Idempotency-Key`` and is
+        never retried after a 5xx or a network error."""
+        if "idempotency_key" in fields:
+            raise TypeError("whatsapp.send() takes no idempotency_key: the API has no idempotency for WhatsApp sends")
+        return _unwrap(self._http.request("POST", "whatsapp/messages", body=_merge(params, fields)))
+
+    def get_message(self, message_id: str) -> JSON:
+        return _unwrap(self._get("whatsapp/messages/" + encode_path(message_id)))
+
+    def templates(self, *, status: Optional[str] = None) -> JSON:
+        """The synced templates of the connected account: ``{"data": [...], "synced_at": ...}``."""
+        return self._get("whatsapp/templates", {"status": status})

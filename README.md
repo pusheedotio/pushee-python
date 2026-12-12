@@ -55,14 +55,29 @@ client.notifications.create(title="Sale", segment_id="01J...", schedule={"mode":
 client.notifications.get(n["id"])
 client.notifications.cancel(n["id"])
 client.notifications.pick_winner(n["id"], "B")   # A/B test: send variant B now (or omit for the leader)
+client.notifications.retry_failed(n["id"])       # resend to devices whose delivery failed temporarily
 ```
 
 Every field of `POST /notifications` can be passed, as a dict, as keyword arguments or both. Unknown keys are
 sent unchanged.
 
+## Images
+
+Upload an image (JPEG, PNG, GIF or WebP, at most 5 MiB) and use its URL as `image_url`:
+
+```python
+with open("banner.png", "rb") as f:
+    image = client.media.upload(f)   # also takes bytes, or a base64 / data: URL string
+
+client.notifications.create(title="New arrivals", image_url=image["url"], all=True)
+```
+
+A file the API refuses raises `ValidationError` (it is not retried).
+
 ## Pagination
 
-Cursor lists (notifications, subscribers, journeys, emails, email contacts, SMS subscribers and messages) return a
+Cursor lists (notifications, subscribers, journeys, emails, email contacts, in-app messages, inbox, SMS and
+WhatsApp subscribers, SMS messages) return a
 `Page` with `data`, `next_cursor` and `has_more`:
 
 ```python
@@ -83,7 +98,7 @@ for s in client.subscribers.list_all(tag_key="plan", tag_value="pro"):
     ...
 ```
 
-Templates, segments and webhooks are short lists: `list()` returns the items directly.
+Templates, segments, webhooks, recurring notifications and attributes are short lists: `list()` returns the items directly.
 
 ## Other resources
 
@@ -113,6 +128,29 @@ client.users.update_aliases("user-42", {"crm_id": "c-1"})
 client.users.export("user-42")
 erasure = client.users.erase("user-42")
 client.users.get_erasure(erasure["id"])
+client.users.get_consent("user-42", channel="email")
+op = client.users.merge("guest-17", into="user-42")   # a subscriber operation
+
+# Many devices at once (tag, untag, delete, export)
+op = client.subscriber_operations.start(type="tag", key="vip", value="yes",
+                                        selection={"mode": "ids", "ids": ["01J..."]})
+client.subscriber_operations.get(op["id"])
+
+# Recurring notifications
+r = client.recurrences.create(name="Weekly recap", title="Your week", all=True,
+                              schedule={"frequency": "weekly", "time": "08:30", "weekdays": ["mon"]})
+client.recurrences.pause(r["id"]); client.recurrences.resume(r["id"])
+client.recurrences.update(r["id"], name="Recap"); client.recurrences.list(); client.recurrences.delete(r["id"])
+
+# In-app messages and the Message Center inbox
+client.in_app_messages.list(status="active")
+client.in_app_messages.update("01J...", status="paused")
+page = client.inbox.list(external_id="user-42", unread=True)   # page.raw["unread_count"]
+client.inbox.update(page.data[0]["id"], read=True)
+
+# Typed attributes
+client.attributes.create(key="plan", type="string", description="Billing plan")
+client.attributes.list()
 
 # Events
 client.events.record([{"name": "purchase", "external_id": "user-42", "value": 19.99}])
@@ -136,7 +174,8 @@ client.ping()   # {"project": "..."}
 
 Extras: `client.journeys` (list/iterate, get, stats, enroll, exit), `client.sms` (create, get, messages,
 iterate_messages, cancel, and `client.sms.subscribers`), `client.emails`, `client.email_contacts` and
-`client.live_activities` (start, update, end, get, get_update). For anything else use
+`client.live_activities` (start, update, end, get, get_update) and `client.whatsapp` (send, get_message,
+templates, and `client.whatsapp.subscribers`: list/iterate, create, get, delete, opt_out). For anything else use
 `client.request("GET", "some/path", query=...)`.
 
 ## Errors
@@ -169,7 +208,7 @@ except ValidationError as e:
 
 ## Wrapped objects
 
-SMS, email, email contact and Live Activity endpoints answer `{"data": {...}}`; the SDK returns the object
+SMS, WhatsApp, email, email contact and Live Activity endpoints answer `{"data": {...}}`; the SDK returns the object
 itself (`client.sms.get(id)["status"]`). Code written for 1.0 that reads `result["data"]` keeps working with a
 `DeprecationWarning`.
 
@@ -182,8 +221,8 @@ itself (`client.sms.get(id)["status"]`). Code written for 1.0 that reads `result
 - `notifications.create`, `emails.create` and the Live Activity calls always send an `Idempotency-Key`: yours, or
   a random one per call, reused by its retries. A replay answers `200` with the original result, so a retry never
   sends twice. Pass your own key (an order id, for example) to make retries across processes safe too.
-- `sms.create` has no idempotency on the server, so it sends no key and is never retried after a `5xx` or a
-  network error; check `sms.get` before sending again.
+- `sms.create` and `whatsapp.send` have no idempotency on the server, so they send no key and are never retried
+  after a `5xx` or a network error; check `sms.get` / `whatsapp.get_message` before sending again.
 
 ## Webhooks
 

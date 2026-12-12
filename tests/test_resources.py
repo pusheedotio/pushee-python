@@ -89,6 +89,48 @@ class ResourceTest(unittest.TestCase):
              "/api/v1/live-activities/delivery/start", {"content_state": {"eta": 5}}),
             (lambda: c.live_activities.end("la1"), "POST", "/api/v1/live-activities/la1/end", {}),
             (lambda: c.live_activities.get_update("u1"), "GET", "/api/v1/live-activity-updates/u1", None),
+            # 1.3
+            (lambda: c.notifications.retry_failed("n1"), "POST", "/api/v1/notifications/n1/retry-failed", None),
+            (lambda: c.media.upload(b"\x89PNG"), "POST", "/api/v1/media", {"data": "iVBORw=="}),
+            (lambda: c.media.upload("data:image/png;base64,iVBORw=="), "POST", "/api/v1/media",
+             {"data": "data:image/png;base64,iVBORw=="}),
+            (lambda: c.recurrences.list(), "GET", "/api/v1/recurrences", None),
+            (lambda: c.recurrences.create(name="Recap", title="T"), "POST", "/api/v1/recurrences",
+             {"name": "Recap", "title": "T"}),
+            (lambda: c.recurrences.get("r1"), "GET", "/api/v1/recurrences/r1", None),
+            (lambda: c.recurrences.update("r1", name="R"), "PATCH", "/api/v1/recurrences/r1", {"name": "R"}),
+            (lambda: c.recurrences.delete("r1"), "DELETE", "/api/v1/recurrences/r1", None),
+            (lambda: c.recurrences.pause("r1"), "POST", "/api/v1/recurrences/r1/pause", None),
+            (lambda: c.recurrences.resume("r1"), "POST", "/api/v1/recurrences/r1/resume", None),
+            (lambda: c.in_app_messages.create(name="Welcome"), "POST", "/api/v1/in-app-messages", {"name": "Welcome"}),
+            (lambda: c.in_app_messages.get("m1"), "GET", "/api/v1/in-app-messages/m1", None),
+            (lambda: c.in_app_messages.update("m1", status="paused"), "PATCH", "/api/v1/in-app-messages/m1",
+             {"status": "paused"}),
+            (lambda: c.in_app_messages.delete("m1"), "DELETE", "/api/v1/in-app-messages/m1", None),
+            (lambda: c.inbox.get("i1"), "GET", "/api/v1/inbox/i1", None),
+            (lambda: c.inbox.update("i1", read=True), "PATCH", "/api/v1/inbox/i1", {"read": True}),
+            (lambda: c.inbox.delete("i1"), "DELETE", "/api/v1/inbox/i1", None),
+            (lambda: c.subscriber_operations.start(type="untag", key="vip", selection={"mode": "ids", "ids": ["s1"]}),
+             "POST", "/api/v1/subscriber-operations",
+             {"type": "untag", "key": "vip", "selection": {"mode": "ids", "ids": ["s1"]}}),
+            (lambda: c.subscriber_operations.get("op1"), "GET", "/api/v1/subscriber-operations/op1", None),
+            (lambda: c.users.merge("user/1", "user-2"), "POST", "/api/v1/users/user%2F1/merge", {"into": "user-2"}),
+            (lambda: c.users.get_consent("user/1"), "GET", "/api/v1/users/user%2F1/consent", None),
+            (lambda: c.attributes.list(), "GET", "/api/v1/attributes", None),
+            (lambda: c.attributes.create(key="plan", type="string"), "POST", "/api/v1/attributes",
+             {"key": "plan", "type": "string"}),
+            (lambda: c.attributes.get("a1"), "GET", "/api/v1/attributes/a1", None),
+            (lambda: c.attributes.update("a1", description="d"), "PATCH", "/api/v1/attributes/a1", {"description": "d"}),
+            (lambda: c.attributes.delete("a1"), "DELETE", "/api/v1/attributes/a1", None),
+            (lambda: c.whatsapp.send(to="+4915112345678", text="Hi"), "POST", "/api/v1/whatsapp/messages",
+             {"to": "+4915112345678", "text": "Hi"}),
+            (lambda: c.whatsapp.get_message("w1"), "GET", "/api/v1/whatsapp/messages/w1", None),
+            (lambda: c.whatsapp.templates(), "GET", "/api/v1/whatsapp/templates", None),
+            (lambda: c.whatsapp.subscribers.create(phone="+4915112345678", opt_in=True), "POST",
+             "/api/v1/whatsapp/subscribers", {"phone": "+4915112345678", "opt_in": True}),
+            (lambda: c.whatsapp.subscribers.get("ws1"), "GET", "/api/v1/whatsapp/subscribers/ws1", None),
+            (lambda: c.whatsapp.subscribers.delete("ws1"), "DELETE", "/api/v1/whatsapp/subscribers/ws1", None),
+            (lambda: c.whatsapp.subscribers.opt_out("ws1"), "POST", "/api/v1/whatsapp/subscribers/ws1/opt-out", None),
         ]
         for call, method, path, body in cases:
             with self.subTest(method=method, path=path):
@@ -171,6 +213,38 @@ class ResourceTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             self.client.sms.create(body="Hi", idempotency_key="k")  # type: ignore[call-arg]
 
+    def test_whatsapp_send_is_not_retried_and_sends_no_idempotency_key(self) -> None:
+        self.server.enqueue(503, {"message": "Unavailable"})
+        with self.assertRaises(pushee.APIError):
+            self.client.whatsapp.send(to="+4915112345678", text="Hi")
+        self.assertEqual(len(self.server.requests), 1)
+        self.assertIsNone(self.server.last.headers.get("idempotency-key"))
+        with self.assertRaises(TypeError):
+            self.client.whatsapp.send(text="Hi", idempotency_key="k")  # type: ignore[call-arg]
+
+    def test_media_upload_reads_file_objects_and_does_not_retry_a_422(self) -> None:
+        import io
+
+        self.server.enqueue(201, {"url": "https://pushee.io/media/p/x.png"})
+        result = self.client.media.upload(io.BytesIO(b"GIF89a"))
+        self.assertEqual(result["url"], "https://pushee.io/media/p/x.png")
+        self.assertEqual(self.server.last.json(), {"data": "R0lGODlh"})
+        self.server.enqueue(422, {"message": "Invalid", "errors": {"data": ["Not an image."]}})
+        with self.assertRaises(pushee.ValidationError):
+            self.client.media.upload(b"nope")
+        self.assertEqual(len(self.server.requests), 2)
+        with self.assertRaises(TypeError):
+            self.client.media.upload(42)
+
+    def test_inbox_and_whatsapp_subscribers_are_cursor_lists(self) -> None:
+        self.server.enqueue(200, {"data": [{"id": "i2"}], "next_cursor": "i2", "unread_count": 3})
+        page = self.client.inbox.list(external_id="u1", unread=True, limit=1)
+        self.assertEqual(page.raw["unread_count"], 3)
+        self.assertEqual(self.server.last.query, {"external_id": "u1", "unread": "true", "limit": "1"})
+        self.server.enqueue(200, {"data": [{"id": "w1"}], "next_cursor": None})
+        self.assertEqual(list(self.client.whatsapp.subscribers.iterate(status="subscribed")), [{"id": "w1"}])
+        self.assertEqual(self.server.last.path, "/api/v1/whatsapp/subscribers")
+
     def test_notification_action_type_has_only_the_fields_the_api_accepts(self) -> None:
         from pushee.types import NotificationAction
 
@@ -187,6 +261,8 @@ class ResourceTest(unittest.TestCase):
             lambda: self.client.email_contacts.update("c1", status="unsubscribed"),
             lambda: self.client.live_activities.get("la1"),
             lambda: self.client.live_activities.end("la1"),
+            lambda: self.client.whatsapp.get_message("w1"),
+            lambda: self.client.whatsapp.subscribers.opt_out("ws1"),
         ]
         for call in calls:
             self.server.enqueue(200, {"data": {"id": "x1", "status": "queued"}})

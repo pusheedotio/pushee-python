@@ -9,19 +9,26 @@ from typing import Any, Callable, Optional
 from ._http import API_URL, HttpClient, Transport, urllib_transport
 from .errors import PusheeError
 from .resources import (
+    Attributes,
     EmailContacts,
     Emails,
     Events,
     Imports,
+    Inbox,
+    InAppMessages,
     Journeys,
     LiveActivities,
+    Media,
     Notifications,
+    Recurrences,
     Segments,
     Sms,
+    SubscriberOperations,
     Subscribers,
     Templates,
     Users,
     Webhooks,
+    WhatsApp,
 )
 
 
@@ -66,12 +73,19 @@ class Pushee:
         self.events = Events(self._http)
         self.webhooks = Webhooks(self._http)
         self.imports = Imports(self._http)
+        self.media = Media(self._http)
+        self.recurrences = Recurrences(self._http)
+        self.in_app_messages = InAppMessages(self._http)
+        self.inbox = Inbox(self._http)
+        self.subscriber_operations = SubscriberOperations(self._http)
+        self.attributes = Attributes(self._http)
         # Extras
         self.journeys = Journeys(self._http)
         self.sms = Sms(self._http)
         self.emails = Emails(self._http)
         self.email_contacts = EmailContacts(self._http)
         self.live_activities = LiveActivities(self._http)
+        self.whatsapp = WhatsApp(self._http)
 
     def ping(self) -> Any:
         """Check the key; returns ``{"project": "<id>"}``."""

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0
+
+- `media.upload()` uploads an image (bytes, a binary file or a base64 / `data:` URL string) and returns its
+  `url` for any `image_url`.
+- `notifications.retry_failed()` resends a finished notification to the devices whose delivery failed
+  temporarily.
+- Recurring notifications: `recurrences` (list, create, get, update, delete, pause, resume).
+- In-app messages: `in_app_messages` (list/iterate, create, get, update, delete).
+- Message Center: `inbox` (list/iterate, get, update, delete).
+- Bulk device changes and exports: `subscriber_operations` (start, get).
+- `users.merge()` and `users.get_consent()`.
+- Typed attributes: `attributes` (list, create, get, update, delete).
+- WhatsApp: `whatsapp.send()`, `whatsapp.get_message()`, `whatsapp.templates()` and `whatsapp.subscribers`
+  (list/iterate, create, get, delete, opt_out). Like SMS, sends carry no idempotency key and are never retried
+  after a 5xx or a network error.
+- No dependency changes (standard library only).
+
 ## 1.2.0
 
 - List results are a `ListResult` (a `list`) with a `truncated` attribute, so `segments.list()` tells when the list was cut off.
